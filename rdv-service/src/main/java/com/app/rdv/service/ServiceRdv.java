@@ -2,12 +2,15 @@ package com.app.rdv.service;
 
 import com.app.rdv.client.MedecinClient;
 import com.app.rdv.client.PatientClient;
+import com.app.rdv.config.RabbitConfig;
 import com.app.rdv.dto.PatientDTO;
 import com.app.rdv.entities.Medecin;
 import com.app.rdv.entities.Patient;
 import com.app.rdv.entities.Rdv;
+import com.app.rdv.event.RdvEvent;
 import com.app.rdv.repository.RdvRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -19,6 +22,7 @@ public class ServiceRdv implements IServiceRdv {
     private final RdvRepository rdvRepository;
     private final PatientClient patientClient;
     private final MedecinClient medecinClient;
+    private final RabbitTemplate rabbitTemplate;
 
     @Override
     public Rdv ajoutRdv(Rdv rdv) {
@@ -38,7 +42,20 @@ public class ServiceRdv implements IServiceRdv {
         }
         rdv.setPatient(toPatient(patientDTO));
         rdv.setMedecin(medecin);
-        return rdvRepository.save(rdv);
+        Rdv rdvSaved = rdvRepository.save(rdv);
+
+        RdvEvent rdvEvent = new RdvEvent();
+        rdvEvent.setId(rdvSaved.getId());
+        rdvEvent.setMedecinId(rdvSaved.getMedecinId());
+        rdvEvent.setPatientId(rdvSaved.getPatientId());
+        rdvEvent.setDate(rdvSaved.getDateRdv());
+
+        rabbitTemplate.convertAndSend(
+                RabbitConfig.RDVS_EXCHANGE,
+                RabbitConfig.ROUTING_KEY_RDV_CREATED,
+                rdvEvent
+        );
+        return rdvSaved;
     }
 
     @Override
@@ -60,4 +77,4 @@ public class ServiceRdv implements IServiceRdv {
     private Patient toPatient(PatientDTO dto) {
         return new Patient(dto.getId(), dto.getNom(), dto.getPrenom(), dto.getAge(), dto.getTel(), dto.getMaladies());
     }
-}
+}
